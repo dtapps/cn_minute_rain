@@ -4,8 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（如 1.2.3，可带前缀 v）"
-        required: true
+        description: "版本号（如 1.2.3 / 1.2.3-rc.1；留空或使用 nightly 自动推导每日版）"
+        required: false
+        type: string
+        default: "nightly"
+      release_name:
+        description: "Release 标题中的项目名"
+        required: false
+        default: "中国分钟级降水预报"
         type: string
 
 permissions:
@@ -22,7 +28,45 @@ concurrency:
   queue: max
 
 jobs:
+  # 独立版本门禁：解析、格式校验与 Tag 校验全部通过后才允许后续发布。
+  version-gate:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.validate.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 解析版本号
+        id: resolve
+        uses: dtapps/release-version-action@v1.0.2
+        with:
+          mode: parse
+          version: ${{ inputs.version }}
+          # 空输入按 nightly 处理；nightly 推导需要读取 Tag。
+          default_nightly: true
+          fetch_tags: true
+          # 没有正式版基准时直接失败，避免生成意外的 v0.0.1-nightly。
+          nightly_fallback: error
+
+      - name: 校验版本号与 Tag
+        id: validate
+        uses: dtapps/release-version-action@v1.0.2
+        with:
+          mode: validate
+          version: ${{ steps.resolve.outputs.tag }}
+          fetch_tags: true
+          # 同日 nightly 重跑允许复用已有 Tag；正式版仍禁止重复发布。
+          allow_existing_nightly: ${{ steps.resolve.outputs.channel == 'nightly' }}
+
   release:
+    needs: version-gate
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -36,17 +80,10 @@ jobs:
           # 与本地开发一致，且贴近 HA 2026.6 运行时（HA 2026.x 已采用 3.14）
           python-version: "3.14"
 
-      - name: 动态写入指定版本号到 manifest
-        id: bump
+      - name: 写入版本号到 manifest
         env:
-          VERSION_INPUT: ${{ github.event.inputs.version }}
+          VERSION: ${{ needs.version-gate.outputs.version }}
         run: |
-          VERSION="${VERSION_INPUT#[vV]}"
-          VERSION="$(printf '%s' "$VERSION" | tr -d '[:space:]')"
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::版本号格式不正确：'$VERSION'，应形如 1.2.3"
-            exit 1
-          fi
           python - "$VERSION" <<'PY'
           import json
           import sys
@@ -60,7 +97,6 @@ jobs:
               f.write("\n")
           print(f"manifest version -> {data['version']}")
           PY
-          echo "new_version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: 打包集成目录为发布附件
         run: |
@@ -72,48 +108,31 @@ jobs:
           echo "=== 附件内容预览 ==="
           unzip -l cn_minute_rain.zip | head -30
 
-      - name: 生成变更日志（上一版 → 本版）
+      - name: 生成 Release 正文（上一版 → 本版）
         id: changelog
-        run: |
-          NEW_TAG="v${{ steps.bump.outputs.new_version }}"
-          # 上一个已存在的版本 tag（排除本次要建的 tag，防止重跑时范围为空）
-          PREV_TAG=$(git tag -l "v*" --sort=-v:refname | grep -vx "$NEW_TAG" | head -n 1 || true)
-          REPO_URL="https://github.com/${{ github.repository }}"
-
-          if [ -z "$PREV_TAG" ]; then
-            RANGE="HEAD"
-            PREV_DESC="首次发布，以下为本版全部提交："
-            COMPARE=""
-          else
-            RANGE="${PREV_TAG}..HEAD"
-            PREV_DESC="自 ${PREV_TAG} 以来的全部变化："
-            COMPARE="**完整对比 / Full Changelog**: ${REPO_URL}/compare/${PREV_TAG}...${NEW_TAG}"
-          fi
-
-          {
-            echo "## 变更内容 / Changes"
-            echo ""
-            echo "${PREV_DESC}"
-            echo ""
-            git log --no-merges --pretty=format:'- %s (%h)' "$RANGE"
-            echo ""
-            echo ""
-            echo "## 提交统计 / Stats"
-            echo ""
-            echo "- 提交数: $(git log --no-merges --oneline "$RANGE" | wc -l | tr -d ' ')"
-            echo ""
-            printf '%s\n' "$COMPARE"
-          } > RELEASE_NOTES.md
-
-          echo "=== RELEASE_NOTES.md ==="
-          cat RELEASE_NOTES.md
+        # 使用 changelog 模式而不是 release 模式：本仓库只发布 HACS 通用 zip，
+        # 没有平台/架构之分，避免 release 模式把 .zip 误判为 Windows 附件。
+        uses: dtapps/release-changelog-action@v1.0.3
+        with:
+          mode: changelog
+          version: ${{ needs.version-gate.outputs.tag }}
+          out_file: RELEASE_NOTES.md
+          # checkout 已使用 fetch-depth: 0，完整历史与 tag 都在本地，无需重复拉取。
+          fetch_tags: false
+          fetch_history: false
+          changelog_limit: 50
 
       - name: 发布 GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v${{ steps.bump.outputs.new_version }}
-          name: v${{ steps.bump.outputs.new_version }}
+          tag_name: ${{ needs.version-gate.outputs.tag }}
+          name: ${{ inputs.release_name || '中国分钟级降水预报' }} ${{ needs.version-gate.outputs.tag }}
+          # 是否预发布只由版本号后缀决定，直接沿用 release-version-action 的解析结果。
+          prerelease: ${{ needs.version-gate.outputs.prerelease }}
+          make_latest: ${{ needs.version-gate.outputs.prerelease == 'false' }}
           target_commitish: ${{ github.sha }}
+          # changelog action 的 body_file 是 Docker 容器内绝对路径（/github/workspace/...），
+          # 不能直接给宿主机上的 Node action 使用；用相对工作区的固定文件名。
           body_path: RELEASE_NOTES.md
           files: cn_minute_rain.zip
         env:
