@@ -1,0 +1,62 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  // 定位：Dependabot 为主，Renovate 为备用；由 .github/workflows/renovate.yml
+  //       每天定时运行，也可在 Actions 页面手动触发。
+  // 备用策略：dependencyDashboardApproval=true，定时运行只刷新 Dependency Dashboard，
+  //           不自动开 PR；Dependabot 失效时人工在 Dashboard 勾选需要的更新再创建 PR，
+  //           因此两套机器人不会重复提 PR，也无需停用 dependabot.yml。
+  extends: ["config:recommended"],
+  // 频率由 workflow 的 cron 控制（每天 00:30 UTC / 北京时间 08:30）；这里不额外限制时段。
+  timezone: "Asia/Shanghai",
+  schedule: ["at any time"],
+  // 依赖集中在 requirements_test.txt、pyproject.toml 与 .github/workflows，限速避免刷屏。
+  prConcurrentLimit: 5,
+  prHourlyLimit: 2,
+  // 与仓库既有提交风格保持一致（chore(deps): bump xxx）。
+  // config:recommended 默认开启语义化提交，这里显式关闭并覆盖前缀。
+  semanticCommits: "disabled",
+  commitMessagePrefix: "chore(deps):",
+  commitMessageAction: "bump",
+  // major 单独 PR 便于评估 Home Assistant 兼容性破坏；minor/patch 按包合并（默认行为，显式声明）。
+  separateMajorMinor: true,
+  separateMinorPatch: false,
+  // 新版本发布 3 天后再跟进，降低供应链投毒风险，也给 HA 测试框架留出适配时间。
+  minimumReleaseAge: "3 days",
+  // 集中查看待处理更新；只扫描本仓库实际使用的依赖类型。
+  // 本仓库无 Dockerfile、无 pnpm/npm 项目、无 poetry/uv 锁文件，故不启用相关 manager。
+  // custom_components/cn_minute_rain/manifest.json 的 requirements 由 Home Assistant 管理，
+  // 不在这里用正则 manager 自动改写。
+  dependencyDashboard: true,
+  // 备用模式关键开关：只在 Dashboard 列出更新，人工勾选后才创建 PR，避免与 Dependabot 重复。
+  dependencyDashboardApproval: true,
+  dependencyDashboardTitle: "依赖更新面板（Renovate 备用）",
+  dependencyDashboardHeader: "Dependabot 是主依赖更新方案；本面板仅作备用。需要 Renovate 创建 PR 时先在这里勾选对应更新，避免与 Dependabot 重复提交。",
+  dependencyDashboardFooter: "勾选后 Renovate 会在下一次运行时创建 PR；发布未满 3 天的新版本不会创建 PR。",
+  enabledManagers: ["pip_requirements", "pep621", "github-actions"],
+  labels: ["dependencies"],
+  // 依赖更新必须人工确认后再合并；CI 门禁见 validate.yml / codecov.yml。
+  automerge: false,
+  packageRules: [
+    // ---------- Python ----------
+    {
+      // pip_requirements 覆盖 requirements_test.txt；pep621 覆盖 pyproject.toml
+      // 中未来可能新增的 PEP 621 依赖声明（当前 pyproject.toml 仅有 pytest 配置）。
+      matchManagers: ["pip_requirements", "pep621"],
+      addLabels: ["python"],
+    },
+    {
+      matchManagers: ["pip_requirements", "pep621"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "Python 依赖（非 major）",
+    },
+    // pytest-homeassistant-custom-component 是钉死版本，major 更新必须人工评估
+    // Python 版本要求与 Home Assistant 兼容性，故不放进上面的非 major 组。
+    // ---------- GitHub Actions ----------
+    {matchManagers: ["github-actions"], addLabels: ["github-actions"]},
+    {
+      matchManagers: ["github-actions"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      groupName: "GitHub Actions（非 major）",
+    },
+  ],
+}
