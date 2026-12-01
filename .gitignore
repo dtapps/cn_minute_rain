@@ -1,3 +1,13 @@
+# 开发工具
+.env
+.git
+.svn
+.idea
+.vscode
+.log
+.task
+.codebuddy
+
 # Python / 测试产物
 .venv/
 .venv313/
@@ -17,3 +27,6 @@ coverage.xml
 coverage.lcov
 junit.xml
 htmlcov/
+
+# Ai
+AGENTS.md
