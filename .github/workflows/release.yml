@@ -112,7 +112,7 @@ jobs:
         id: changelog
         # 使用 changelog 模式而不是 release 模式：本仓库只发布 HACS 通用 zip，
         # 没有平台/架构之分，避免 release 模式把 .zip 误判为 Windows 附件。
-        uses: dtapps/release-changelog-action@v1.0.3
+        uses: dtapps/release-changelog-action@v1.1.1
         with:
           mode: changelog
           version: ${{ needs.version-gate.outputs.tag }}
