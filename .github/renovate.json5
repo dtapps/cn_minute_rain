@@ -1,57 +1,56 @@
 {
+  // 模板：Renovate 配置规范（renovate-config-spec）1.2.5
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  // 定位：Dependabot（.github/dependabot.yml）与 Mend 托管 Renovate App（Community Cloud）同时开启。
-  // 两套机器人都会自动创建 PR（对同一依赖可能出现重复 PR）；Dashboard 仅用于集中查看状态。
+  // 定位：由 Mend 官方托管的 Renovate App（Community Cloud）运行，仓库内无 renovate workflow。
+  //       与 Dependabot（.github/dependabot.yml）同时生效，自动创建 PR；徽章由 App 默认开启。
+  // 范围：Python 项目（requirements*.txt + pyproject.toml 的 PEP 621 依赖）+ GitHub Actions。
   extends: ["config:recommended"],
-  // 频率与调度由托管 Renovate App 控制；这里不额外限制时段。
   timezone: "Asia/Shanghai",
   schedule: ["at any time"],
-  // 依赖集中在 requirements_test.txt、pyproject.toml 与 .github/workflows，限速避免刷屏。
   prConcurrentLimit: 5,
   prHourlyLimit: 2,
-  // 与仓库既有提交风格保持一致（chore(deps): bump xxx）。
-  // config:recommended 默认开启语义化提交，这里显式关闭并覆盖前缀。
+  // 与仓库提交风格保持一致：chore(deps): bump xxx（跟随 dependabot.yml）。
+  // config:recommended 默认开启语义化提交，显式禁用后前缀才稳定生效。
   semanticCommits: "disabled",
   commitMessagePrefix: "chore(deps):",
   commitMessageAction: "bump",
-  // major 单独 PR 便于评估 Home Assistant 兼容性破坏；minor/patch 按包合并（默认行为，显式声明）。
+  // major 单独 PR 便于评估 Home Assistant 兼容性破坏；minor/patch 按包合并。
   separateMajorMinor: true,
   separateMinorPatch: false,
-  // 与 Dependabot 的 cooldown.default-days: 0 保持一致：发现新版本即跟进，不设置等待期。
-  minimumReleaseAge: "0 days",
-  // 集中查看待处理更新；只扫描本仓库实际使用的依赖类型。
-  // 本仓库无 Dockerfile、无 pnpm/npm 项目、无 poetry/uv 锁文件，故不启用相关 manager。
-  // custom_components/cn_minute_rain/manifest.json 的 requirements 由 Home Assistant 管理，
-  // 不在这里用正则 manager 自动改写。
+  dependencyDashboard: true,
   // 自动创建 PR，与 Dependabot 同时生效（不再等待 Dashboard 人工勾选）。
   dependencyDashboardApproval: false,
-  dependencyDashboard: {
-    enabled: true,
-    title: "依赖更新面板（Renovate）",
-    header: "Dependabot 与 Renovate 同时生效；本面板集中查看 Renovate 待处理的依赖更新。",
-    footer: "Renovate 会在满足与 dependabot.yml 相同的冷却时间后自动创建 PR。",
-  },
+  dependencyDashboardTitle: "依赖更新面板（Renovate）",
+  dependencyDashboardHeader: "Dependabot 与 Renovate 同时生效；本面板集中查看 Renovate 待处理的依赖更新。",
+  dependencyDashboardFooter: "Renovate 会在满足与 dependabot.yml 相同的冷却时间后自动创建 PR。",
+  // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
+  // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
+  labels: ["dependencies", "renovate"],
   enabledManagers: ["pip_requirements", "pep621", "github-actions"],
-  labels: ["dependencies"],
-  // 依赖更新必须人工确认后再合并；CI 门禁见 validate.yml / codecov.yml。
   automerge: false,
   packageRules: [
     // ---------- Python ----------
+    // pip_requirements 覆盖 requirements_test.txt；pep621 覆盖 pyproject.toml 的 PEP 621 依赖声明。
     {
-      // pip_requirements 覆盖 requirements_test.txt；pep621 覆盖 pyproject.toml
-      // 中未来可能新增的 PEP 621 依赖声明（当前 pyproject.toml 有 pytest 配置与 requires-python）。
       matchManagers: ["pip_requirements", "pep621"],
       addLabels: ["python"],
+      // 与 dependabot.yml pip 的 cooldown.default-days: 0 对齐。
+      minimumReleaseAge: "0 days",
     },
     {
       matchManagers: ["pip_requirements", "pep621"],
       matchUpdateTypes: ["minor", "patch"],
       groupName: "Python 依赖（非 major）",
     },
-    // pytest-homeassistant-custom-component 是钉死版本，major 更新必须人工评估
+    // pytest-homeassistant-custom-component 是钉死版本，major 更新需人工评估
     // Python 版本要求与 Home Assistant 兼容性，故不放进上面的非 major 组。
     // ---------- GitHub Actions ----------
-    {matchManagers: ["github-actions"], addLabels: ["github-actions"]},
+    {
+      matchManagers: ["github-actions"],
+      addLabels: ["github-actions"],
+      // 与 dependabot.yml github-actions 的 cooldown.default-days: 0 对齐。
+      minimumReleaseAge: "0 days",
+    },
     {
       matchManagers: ["github-actions"],
       matchUpdateTypes: ["minor", "patch", "digest"],
