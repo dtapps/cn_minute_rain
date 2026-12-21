@@ -40,7 +40,7 @@ jobs:
           fetch-depth: 0
       - name: 解析版本号
         id: resolve
-        uses: dtapps/release-version-action@v1.1.2
+        uses: dtapps/release-version-action@v1.2.4
         with:
           mode: parse
           version: ${{ inputs.version }}
@@ -51,7 +51,7 @@ jobs:
           nightly_fallback: error
       - name: 校验版本号与 Tag
         id: validate
-        uses: dtapps/release-version-action@v1.1.2
+        uses: dtapps/release-version-action@v1.2.4
         with:
           mode: validate
           version: ${{ steps.resolve.outputs.tag }}
