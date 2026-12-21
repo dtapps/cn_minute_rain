@@ -8,5 +8,10 @@
 # 该版本 Requires-Python >=3.14，因此 .github 流水线里的 Python 镜像必须 >=3.14
 # （本地 .venv 与客户端的 python:3.14 一致），否则装不到此版本。
 pytest-homeassistant-custom-component==0.13.375
+# habluetooth 10 移除了 util.recover_adapter（改为 recover_adapter_with_result），
+# 而上述插件的 mock_bluetooth_adapters 会话级 fixture 仍在 patch
+# "habluetooth.util.recover_adapter"，不钉住会解析到 10.x 导致所有测试 setup 报
+# AttributeError。9.0.0 仍保留该属性且提供 Python 3.15 预编译 wheel。
+habluetooth==9.0.0
 # 集成运行依赖（sensor.py 用 pypinyin 生成实体 ID），测试环境也需安装。
 pypinyin>=0.55.0
