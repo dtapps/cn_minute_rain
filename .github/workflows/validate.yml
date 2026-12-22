@@ -1,25 +1,71 @@
+# 配置模板：GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
+# https://github.com/dtapps/ci-dedup-action
 name: Validate
 on:
   push:
-    branches: [main]
   pull_request:
   schedule:
     - cron: '0 0 * * *'
   workflow_dispatch:
 permissions:
   contents: read
-# 并发策略：同一分支的多次触发串行排队，绝不取消「正在运行」的旧运行。
+  actions: read
+# 并发策略：同一提交（push 与 pull_request 共享）的多次触发串行排队，绝不取消「正在运行」的旧运行。
+# group 必须用 pull_request.head.sha || github.sha：push 与 PR 对同一提交取值一致，
+# 这样两者进入同一队列，后者才能查到前者的成功记录并去重。
 # cancel-in-progress: false 表示新运行进入 pending 等待，而非抢占/取消 in-progress。
 # queue: max 让同一 group 最多保留 100 个 pending（默认 queue: single 只留 1 个，
 # 新的会顶掉旧的 pending），按进入等待的先后 FIFO 依次执行，仅队列满的溢出运行被取消。
 # 注意：queue: max 不能与 cancel-in-progress: true 组合，否则 workflow 校验失败。
 concurrency:
-  group: validate-${{ github.ref }}
+  group: validate-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
   queue: max
 jobs:
+  # 轻量去重检查：同一提交、同分支下对应 Job 已成功过则整体跳过该 Job。
+  ci_dedup_check_hassfest:
+    name: 检查去重（Hassfest）
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.dedup.outputs.skip }}
+      matched_run_id: ${{ steps.dedup.outputs.matched_run_id }}
+    steps:
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@main
+        with:
+          workflow_file: validate.yml
+          job_name: Hassfest 结构合规校验
+  ci_dedup_check_hacs:
+    name: 检查去重（HACS）
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.dedup.outputs.skip }}
+      matched_run_id: ${{ steps.dedup.outputs.matched_run_id }}
+    steps:
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@main
+        with:
+          workflow_file: validate.yml
+          job_name: HACS 合规校验
+  ci_dedup_check_pytest:
+    name: 检查去重（Pytest）
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.dedup.outputs.skip }}
+      matched_run_id: ${{ steps.dedup.outputs.matched_run_id }}
+    steps:
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@main
+        with:
+          workflow_file: validate.yml
+          job_name: Pytest 单元测试
   hassfest:
     name: Hassfest 结构合规校验
+    needs: ci_dedup_check_hassfest
+    if: needs.ci_dedup_check_hassfest.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -28,6 +74,8 @@ jobs:
         uses: home-assistant/actions/hassfest@master
   hacs:
     name: HACS 合规校验
+    needs: ci_dedup_check_hacs
+    if: needs.ci_dedup_check_hacs.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: HACS validation
@@ -36,6 +84,8 @@ jobs:
           category: integration
   pytest:
     name: Pytest 单元测试
+    needs: ci_dedup_check_pytest
+    if: needs.ci_dedup_check_pytest.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
