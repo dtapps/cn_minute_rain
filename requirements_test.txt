@@ -12,6 +12,6 @@ pytest-homeassistant-custom-component==0.13.375
 # 而上述插件的 mock_bluetooth_adapters 会话级 fixture 仍在 patch
 # "habluetooth.util.recover_adapter"，不钉住会解析到 10.x 导致所有测试 setup 报
 # AttributeError。9.0.0 仍保留该属性且提供 Python 3.15 预编译 wheel。
-habluetooth==9.0.0
+habluetooth==10.0.1
 # 集成运行依赖（sensor.py 用 pypinyin 生成实体 ID），测试环境也需安装。
 pypinyin>=0.56.0
